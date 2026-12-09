@@ -2124,6 +2124,19 @@ uint16_t SSL_get_group_id(const SSL *ssl) {
   return session->group_id;
 }
 
+uint16_t SSL_get_key_share_hint(const SSL *ssl) {
+  return ssl->s3->key_share_hint;
+}
+
+int SSL_set1_server_supported_groups_hint(SSL *ssl, const uint16_t *groups,
+                                          size_t num_groups) {
+  if (!ssl->config) {
+    return 0;
+  }
+  return ssl->config->server_supported_groups_hint.CopyFrom(
+      MakeConstSpan(groups, num_groups));
+}
+
 int SSL_get_negotiated_group(const SSL *ssl) {
   uint16_t group_id = SSL_get_group_id(ssl);
   if (group_id == 0) {

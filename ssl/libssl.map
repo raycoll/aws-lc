@@ -383,6 +383,7 @@ AWS_LC_1.0 {
     SSL_get_info_callback;
     SSL_get_ivs;
     SSL_get_key_block_len;
+    SSL_get_key_share_hint;
     SSL_get_key_update_type;
     SSL_get_max_cert_list;
     SSL_get_max_proto_version;
@@ -496,6 +497,7 @@ AWS_LC_1.0 {
     SSL_set1_groups_list;
     SSL_set1_host;
     SSL_set1_param;
+    SSL_set1_server_supported_groups_hint;
     SSL_set1_sigalgs;
     SSL_set1_sigalgs_list;
     SSL_set1_tls_channel_id;

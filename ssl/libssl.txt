@@ -376,6 +376,7 @@ SSL_get_group_name AWS_LC_1.0 PUBLIC
 SSL_get_info_callback AWS_LC_1.0 PUBLIC
 SSL_get_ivs AWS_LC_1.0 PUBLIC
 SSL_get_key_block_len AWS_LC_1.0 PUBLIC
+SSL_get_key_share_hint AWS_LC_1.0 PUBLIC
 SSL_get_key_update_type AWS_LC_1.0 PUBLIC
 SSL_get_max_cert_list AWS_LC_1.0 PUBLIC
 SSL_get_max_proto_version AWS_LC_1.0 PUBLIC
@@ -489,6 +490,7 @@ SSL_set1_groups AWS_LC_1.0 PUBLIC
 SSL_set1_groups_list AWS_LC_1.0 PUBLIC
 SSL_set1_host AWS_LC_1.0 PUBLIC
 SSL_set1_param AWS_LC_1.0 PUBLIC
+SSL_set1_server_supported_groups_hint AWS_LC_1.0 PUBLIC
 SSL_set1_sigalgs AWS_LC_1.0 PUBLIC
 SSL_set1_sigalgs_list AWS_LC_1.0 PUBLIC
 SSL_set1_tls_channel_id AWS_LC_1.0 PUBLIC

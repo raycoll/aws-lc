@@ -2013,6 +2013,9 @@ struct SSL_HANDSHAKE {
   // advertise this extension to the client.
   Array<uint16_t> peer_supported_group_list;
 
+  // First usable group in the server's EncryptedExtensions, or zero.
+  uint16_t server_preferred_group = 0;
+
   // peer_delegated_credential_sigalgs are the signature algorithms the peer
   // supports with delegated credentials, or empty if the peer does not support
   // delegated credentials.
@@ -3039,6 +3042,9 @@ struct SSL3_STATE {
   // immutable.
   UniquePtr<SSL_SESSION> established_session;
 
+  // Client key share hint from the completed TLS 1.3 handshake.
+  uint16_t key_share_hint = 0;
+
   // Next protocol negotiation. For the client, this is the protocol that we
   // sent in NextProtocol and is set when handling ServerHello extensions.
   //
@@ -3256,6 +3262,7 @@ struct SSL_CONFIG {
   STACK_OF(X509_NAME) *cached_x509_client_CA = nullptr;
 
   Array<uint16_t> supported_group_list;  // our list
+  Array<uint16_t> server_supported_groups_hint;
 
   // channel_id_private is the client's Channel ID private key, or null if
   // Channel ID should not be offered on this connection.

@@ -2198,21 +2198,30 @@ bool ssl_setup_key_shares(SSL_HANDSHAKE *hs, uint16_t override_group_id) {
   uint16_t group_id = override_group_id;
   uint16_t second_group_id = 0;
   if (override_group_id == 0) {
-    // Predict the most preferred group.
     Span<const uint16_t> groups = tls1_get_grouplist(hs);
     if (groups.empty()) {
       OPENSSL_PUT_ERROR(SSL, SSL_R_NO_GROUPS_SPECIFIED);
       return false;
     }
 
-    group_id = groups[0];
-
-    // We'll try to include one post-quantum and one classical initial key
-    // share.
-    for (size_t i = 1; i < groups.size() && second_group_id == 0; i++) {
-      if (is_post_quantum_group(group_id) != is_post_quantum_group(groups[i])) {
-        second_group_id = groups[i];
-        assert(second_group_id != group_id);
+    const auto &hint = hs->config->server_supported_groups_hint;
+    // A real ECH offer exposes key_share in ClientHelloOuter.
+    if (!hs->selected_ech_config && !hint.empty()) {
+      for (uint16_t group : groups) {
+        if (std::find(hint.begin(), hint.end(), group) != hint.end()) {
+          group_id = group;
+          break;
+        }
+      }
+    }
+    if (group_id == 0) {
+      group_id = groups[0];
+      // Offer one post-quantum and one classical share when both are available.
+      for (uint16_t group : groups) {
+        if (is_post_quantum_group(group_id) != is_post_quantum_group(group)) {
+          second_group_id = group;
+          break;
+        }
       }
     }
   }
@@ -2472,8 +2481,24 @@ static bool ext_supported_groups_add_clienthello(const SSL_HANDSHAKE *hs,
 static bool ext_supported_groups_parse_serverhello(SSL_HANDSHAKE *hs,
                                                    uint8_t *out_alert,
                                                    CBS *contents) {
-  // This extension is not expected to be echoed by servers in TLS 1.2, but some
-  // BigIP servers send it nonetheless, so do not enforce this.
+  // Some TLS 1.2 servers echo this extension. Only EncryptedExtensions
+  // supplies a key share hint for a later connection (RFC 8446, section 4.2.7).
+  if (contents == nullptr || ssl_protocol_version(hs->ssl) < TLS1_3_VERSION) {
+    return true;
+  }
+
+  CBS groups;
+  if (!CBS_get_u16_length_prefixed(contents, &groups) ||
+      CBS_len(contents) != 0 || (CBS_len(&groups) & 1) != 0) {
+    return true;  // Ignore the entire unusable list.
+  }
+  uint16_t group;
+  while (CBS_get_u16(&groups, &group)) {
+    if (tls1_check_group_id(hs, group)) {
+      hs->server_preferred_group = group;
+      break;
+    }
+  }
   return true;
 }
 

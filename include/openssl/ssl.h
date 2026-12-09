@@ -2873,6 +2873,28 @@ OPENSSL_EXPORT int SSL_get_negotiated_group(const SSL *ssl);
 // completed handshake, or 0 if not applicable.
 OPENSSL_EXPORT uint16_t SSL_get_group_id(const SSL *ssl);
 
+// SSL_get_key_share_hint returns a TLS group ID for the client's next
+// connection to the same peer. After a successful TLS 1.3 handshake, it
+// returns the first group the client supports in the server's supported_groups
+// list, or the group exchanged if the list is absent or unusable. It returns
+// zero before handshake completion, on a server, and for earlier versions.
+//
+// Once the application has verified the peer, it may save this value even if
+// the server sends no session ticket. Pass it as a single group to
+// |SSL_set1_server_supported_groups_hint| on a later connection.
+OPENSSL_EXPORT uint16_t SSL_get_key_share_hint(const SSL *ssl);
+
+// SSL_set1_server_supported_groups_hint copies |num_groups| TLS group IDs from
+// |groups| as a prediction for the initial TLS 1.3 ClientHello. The client
+// sends one real key share for the first group in its configured order that
+// appears in the hint. The supported_groups extension retains its order.
+// An empty list clears the hint. If no group matches, or if the client offers
+// real ECH, it uses its configured shares. A HelloRetryRequest takes
+// precedence. Returns one on success and zero on error.
+OPENSSL_EXPORT int SSL_set1_server_supported_groups_hint(SSL *ssl,
+                                                         const uint16_t *groups,
+                                                         size_t num_groups);
+
 // SSL_get_group_name returns a human-readable name for the group specified by
 // the given TLS group ID, or NULL if the group is unknown.
 OPENSSL_EXPORT const char *SSL_get_group_name(uint16_t group_id);

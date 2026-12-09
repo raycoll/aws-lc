@@ -1746,6 +1746,11 @@ static enum ssl_hs_wait_t do_finish_client_handshake(SSL_HANDSHAKE *hs) {
 
   hs->handshake_finalized = true;
   ssl->s3->initial_handshake_complete = true;
+  if (ssl_protocol_version(ssl) >= TLS1_3_VERSION) {
+    ssl->s3->key_share_hint = hs->server_preferred_group != 0
+                                  ? hs->server_preferred_group
+                                  : ssl->s3->established_session->group_id;
+  }
   if (has_new_session) {
     ssl_update_cache(ssl);
   }
