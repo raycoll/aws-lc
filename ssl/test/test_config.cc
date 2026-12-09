@@ -205,6 +205,7 @@ std::vector<Flag> SortedFlags() {
       IntVectorFlag("-expect-peer-verify-pref",
                     &TestConfig::expect_peer_verify_prefs),
       IntVectorFlag("-curves", &TestConfig::curves),
+      IntVectorFlag("-server-group-hint", &TestConfig::server_group_hint),
       StringFlag("-key-file", &TestConfig::key_file),
       StringFlag("-cert-file", &TestConfig::cert_file),
       StringFlag("-trust-cert", &TestConfig::trust_cert),
@@ -332,6 +333,7 @@ std::vector<Flag> SortedFlags() {
       IntFlag("-expect-peer-signature-algorithm",
               &TestConfig::expect_peer_signature_algorithm),
       IntFlag("-expect-curve-id", &TestConfig::expect_curve_id),
+      IntFlag("-expect-key-share-hint", &TestConfig::expect_key_share_hint),
       BoolFlag("-use-old-client-cert-callback",
                &TestConfig::use_old_client_cert_callback),
       IntFlag("-initial-timeout-duration-ms",
@@ -894,6 +896,10 @@ static int AlpnSelectCallback(SSL *ssl, const uint8_t **out, uint8_t *outlen,
 }
 
 static bool CheckVerifyCallback(SSL *ssl) {
+  if (SSL_version(ssl) == TLS1_3_VERSION && SSL_get_key_share_hint(ssl) != 0) {
+    fprintf(stderr, "Key share hint available during certificate checking.\n");
+    return false;
+  }
   const TestConfig *config = GetTestConfig(ssl);
   if (!config->expect_ocsp_response.empty()) {
     const uint8_t *data;
@@ -2067,6 +2073,11 @@ bssl::UniquePtr<SSL> TestConfig::NewSSL(
         return nullptr;
       }
     }
+  }
+  if (!server_group_hint.empty() &&
+      !SSL_set1_server_supported_groups_hint(
+          ssl.get(), server_group_hint.data(), server_group_hint.size())) {
+    return nullptr;
   }
   if (initial_timeout_duration_ms > 0) {
     DTLSv1_set_initial_timeout_duration(ssl.get(), initial_timeout_duration_ms);

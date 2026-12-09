@@ -27,6 +27,7 @@ struct TestConfig {
   std::vector<uint16_t> verify_prefs;
   std::vector<uint16_t> expect_peer_verify_prefs;
   std::vector<int> curves;
+  std::vector<uint16_t> server_group_hint;
   std::string key_file;
   std::string cert_file;
   std::string trust_cert;
@@ -132,6 +133,7 @@ struct TestConfig {
   bool forbid_renegotiation_after_handshake = false;
   uint16_t expect_peer_signature_algorithm = 0;
   uint16_t expect_curve_id = 0;
+  int expect_key_share_hint = -1;
   bool use_old_client_cert_callback = false;
   int initial_timeout_duration_ms = 0;
   std::string use_client_ca_list;

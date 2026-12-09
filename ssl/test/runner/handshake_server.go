@@ -1731,6 +1731,7 @@ func (hs *serverHandshakeState) processClientExtensions(serverExtensions *server
 
 	if c.config.Bugs.SendServerSupportedCurves {
 		serverExtensions.supportedCurves = c.config.curvePreferences()
+		serverExtensions.trailingGroupData = c.config.Bugs.TrailingServerGroupData
 	}
 
 	if !hs.clientHello.hasGREASEExtension && config.Bugs.ExpectGREASE {

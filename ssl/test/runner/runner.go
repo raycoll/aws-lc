@@ -12353,15 +12353,65 @@ func addCurveTests() {
 				SendServerSupportedCurves: true,
 			},
 		},
+		flags: []string{"-expect-key-share-hint", "0"},
 	})
 	testCases = append(testCases, testCase{
 		name: "SupportedCurves-EncryptedExtensions-TLS13",
 		config: Config{
-			MaxVersion: VersionTLS13,
+			MaxVersion:       VersionTLS13,
+			CurvePreferences: []CurveID{CurveP521, CurveP384, CurveP256},
 			Bugs: ProtocolBugs{
 				SendServerSupportedCurves: true,
 			},
 		},
+		flags: []string{"-curves", "23", "-curves", "24", "-expect-curve-id", "23", "-expect-key-share-hint", "24"},
+	})
+	testCases = append(testCases, testCase{
+		name: "KeyShareHint-IgnoresMalformedServerList",
+		config: Config{
+			MaxVersion:       VersionTLS13,
+			CurvePreferences: []CurveID{CurveP384, CurveP256},
+			Bugs: ProtocolBugs{
+				SendServerSupportedCurves: true,
+				TrailingServerGroupData:   true,
+			},
+		},
+		flags: []string{"-curves", "23", "-curves", "24", "-expect-key-share-hint", "23"},
+	})
+	testCases = append(testCases, testCase{
+		name: "KeyShareHint-MatchesInClientOrder",
+		config: Config{
+			MaxVersion:       VersionTLS13,
+			CurvePreferences: []CurveID{CurveP384},
+			Bugs: ProtocolBugs{
+				ExpectedKeyShares: []CurveID{CurveP384},
+			},
+		},
+		flags: []string{"-curves", "23", "-curves", "24", "-curves", "29",
+			"-server-group-hint", "29", "-server-group-hint", "24"},
+	})
+	testCases = append(testCases, testCase{
+		name: "KeyShareHint-UnconfiguredGroupUsesDefaultShares",
+		config: Config{
+			MaxVersion: VersionTLS13,
+			Bugs: ProtocolBugs{
+				ExpectedKeyShares: []CurveID{CurveP256},
+			},
+		},
+		flags: []string{"-curves", "23", "-curves", "24", "-server-group-hint", "29"},
+	})
+	testCases = append(testCases, testCase{
+		name: "KeyShareHint-HelloRetryRequestOverridesPrediction",
+		config: Config{
+			MaxVersion:       VersionTLS13,
+			CurvePreferences: []CurveID{CurveP384},
+			Bugs: ProtocolBugs{
+				ExpectedKeyShares:     []CurveID{CurveP256},
+				ExpectMissingKeyShare: true,
+			},
+		},
+		flags: []string{"-curves", "24", "-curves", "23", "-server-group-hint", "23",
+			"-expect-curve-id", "24", "-expect-key-share-hint", "24"},
 	})
 
 	// Test that we tolerate unknown point formats, as long as
@@ -18607,6 +18657,23 @@ write hs 4
 			expectedLocalError: "remote error: unsupported extension",
 			expectations:       connectionExpectations{echAccepted: true},
 		})
+
+		if protocol == tls {
+			testCases = append(testCases, testCase{
+				name: "KeyShareHint-RealECHUsesConfiguredShares",
+				config: Config{
+					ServerECHConfigs: []ServerECHConfig{echConfig},
+					Bugs: ProtocolBugs{
+						ExpectECHOuterExtensions: []uint16{extensionKeyShare},
+						ExpectedKeyShares:        []CurveID{CurveP256},
+					},
+				},
+				flags: []string{"-ech-config-list", base64FlagValue(CreateECHConfigList(echConfig.ECHConfig.Raw)),
+					"-host-name", "secret.example", "-expect-ech-accept",
+					"-curves", "23", "-curves", "24", "-server-group-hint", "24"},
+				expectations: connectionExpectations{echAccepted: true},
+			})
+		}
 
 		// Most extensions are the same between ClientHelloInner and
 		// ClientHelloOuter and can be compressed.

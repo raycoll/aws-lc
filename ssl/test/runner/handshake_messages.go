@@ -1432,6 +1432,7 @@ type serverExtensions struct {
 	supportedVersion          uint16
 	supportedPoints           []uint8
 	supportedCurves           []CurveID
+	trailingGroupData         bool
 	quicTransportParams       []byte
 	quicTransportParamsLegacy []byte
 	serverNameAck             bool
@@ -1544,6 +1545,9 @@ func (m *serverExtensions) marshal(extensions *cryptobyte.Builder) {
 					supportedCurves.AddUint16(uint16(curve))
 				}
 			})
+			if m.trailingGroupData {
+				supportedCurvesList.AddUint8(0)
+			}
 		})
 	}
 	if len(m.quicTransportParams) > 0 {

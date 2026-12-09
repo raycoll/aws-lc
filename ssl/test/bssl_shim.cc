@@ -640,6 +640,13 @@ static bool CheckHandshakeProperties(SSL *ssl, bool is_resume,
     return false;
   }
 
+  if (config->expect_key_share_hint >= 0 &&
+      SSL_get_key_share_hint(ssl) != config->expect_key_share_hint) {
+    fprintf(stderr, "key share hint was %u, wanted %d\n",
+            SSL_get_key_share_hint(ssl), config->expect_key_share_hint);
+    return false;
+  }
+
   if (config->expect_curve_id != 0) {
     uint16_t curve_id = SSL_get_curve_id(ssl);
     if (config->expect_curve_id != curve_id) {
@@ -1032,6 +1039,13 @@ static bool DoExchange(bssl::UniquePtr<SSL_SESSION> *out_session,
         return SSL_do_handshake(ssl);
       });
     } while (RetryAsync(ssl, ret));
+
+    if (ret != 1 && SSL_version(ssl) == TLS1_3_VERSION &&
+        SSL_get_key_share_hint(ssl) != 0) {
+      ERR_clear_error();
+      fprintf(stderr, "Failed handshake published a key share hint.\n");
+      return false;
+    }
 
     SSLTransfer sslTransfer;
     sslTransfer.MarkTest(config, ssl);

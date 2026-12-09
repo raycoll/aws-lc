@@ -1832,6 +1832,9 @@ type ProtocolBugs struct {
 	// valid in TLS 1.3.
 	SendServerSupportedCurves bool
 
+	// TrailingServerGroupData appends a byte after the server's group list.
+	TrailingServerGroupData bool
+
 	// MaxReceivePlaintext, if non-zero, is the maximum plaintext record
 	// length accepted from the peer.
 	MaxReceivePlaintext int

@@ -455,4 +455,33 @@ TEST_P(PerformHybridHandshakeTest, PerformHybridHandshake) {
   }
 }
 
+TEST(SSLTest, ReuseHybridKeyShareHintWithoutTicket) {
+  UniquePtr<SSL_CTX> client_ctx(SSL_CTX_new(TLS_method()));
+  UniquePtr<SSL_CTX> server_ctx =
+      CreateContextWithTestCertificate(TLS_method());
+  ASSERT_TRUE(client_ctx);
+  ASSERT_TRUE(server_ctx);
+  ASSERT_TRUE(SSL_CTX_set1_curves_list(
+      client_ctx.get(), "X25519MLKEM768:SecP384r1MLKEM1024:X25519"));
+  ASSERT_TRUE(SSL_CTX_set1_curves_list(server_ctx.get(), "SecP384r1MLKEM1024"));
+  ASSERT_TRUE(SSL_CTX_set_num_tickets(server_ctx.get(), 0));
+
+  uint16_t hint = 0;
+  for (bool repeat : {false, true}) {
+    SCOPED_TRACE(repeat);
+    UniquePtr<SSL> client, server;
+    ASSERT_TRUE(CreateClientAndServer(&client, &server, client_ctx.get(),
+                                      server_ctx.get()));
+    if (repeat) {
+      ASSERT_TRUE(
+          SSL_set1_server_supported_groups_hint(client.get(), &hint, 1));
+    }
+    ASSERT_TRUE(CompleteHandshakes(client.get(), server.get()));
+    EXPECT_FALSE(SSL_session_reused(client.get()));
+    EXPECT_EQ(!repeat, SSL_used_hello_retry_request(client.get()));
+    hint = SSL_get_key_share_hint(client.get());
+    ASSERT_EQ(SSL_GROUP_SECP384R1_MLKEM1024, hint);
+  }
+}
+
 BSSL_NAMESPACE_END
