@@ -2876,8 +2876,10 @@ OPENSSL_EXPORT uint16_t SSL_get_group_id(const SSL *ssl);
 // SSL_get_key_share_hint returns a TLS group ID for the client's next
 // connection to the same peer. After a successful TLS 1.3 handshake, it
 // returns the first group the client supports in the server's supported_groups
-// list, or the group exchanged if the list is absent or unusable. It returns
-// zero before handshake completion, on a server, and for earlier versions.
+// list, or the group exchanged if the list is absent or has no locally
+// supported group. A malformed list fails the TLS 1.3 handshake. This
+// function returns zero before handshake completion, after |SSL_clear|,
+// on a server, and for earlier versions.
 //
 // Once the application has verified the peer, it may save this value even if
 // the server sends no session ticket. Pass it as a single group to
@@ -2885,12 +2887,15 @@ OPENSSL_EXPORT uint16_t SSL_get_group_id(const SSL *ssl);
 OPENSSL_EXPORT uint16_t SSL_get_key_share_hint(const SSL *ssl);
 
 // SSL_set1_server_supported_groups_hint copies |num_groups| TLS group IDs from
-// |groups| as a prediction for the initial TLS 1.3 ClientHello. The client
-// sends one real key share for the first group in its configured order that
-// appears in the hint. The supported_groups extension retains its order.
-// An empty list clears the hint. If no group matches, or if the client offers
-// real ECH, it uses its configured shares. A HelloRetryRequest takes
-// precedence. Returns one on success and zero on error.
+// |groups|. Call it before the initial TLS 1.3 ClientHello. The client offers
+// one real share for the first match in its configured order and preserves
+// the order of supported_groups. With real ECH or no match, it offers its
+// usual shares. A HelloRetryRequest overrides the hint only if it requests
+// a group.
+//
+// |SSL_clear| preserves the hint. When changing peers, pass an empty list to
+// clear it or use a hint saved after verifying the new peer. Returns one on
+// success and zero on error.
 OPENSSL_EXPORT int SSL_set1_server_supported_groups_hint(SSL *ssl,
                                                          const uint16_t *groups,
                                                          size_t num_groups);

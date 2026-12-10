@@ -2481,16 +2481,18 @@ static bool ext_supported_groups_add_clienthello(const SSL_HANDSHAKE *hs,
 static bool ext_supported_groups_parse_serverhello(SSL_HANDSHAKE *hs,
                                                    uint8_t *out_alert,
                                                    CBS *contents) {
-  // Some TLS 1.2 servers echo this extension. Only EncryptedExtensions
-  // supplies a key share hint for a later connection (RFC 8446, section 4.2.7).
+  // Ignore supported_groups echoes from TLS 1.2 servers.
   if (contents == nullptr || ssl_protocol_version(hs->ssl) < TLS1_3_VERSION) {
     return true;
   }
 
   CBS groups;
   if (!CBS_get_u16_length_prefixed(contents, &groups) ||
-      CBS_len(contents) != 0 || (CBS_len(&groups) & 1) != 0) {
-    return true;  // Ignore the entire unusable list.
+      CBS_len(contents) != 0 || CBS_len(&groups) == 0 ||
+      (CBS_len(&groups) & 1) != 0) {
+    *out_alert = SSL_AD_DECODE_ERROR;
+    OPENSSL_PUT_ERROR(SSL, SSL_R_DECODE_ERROR);
+    return false;
   }
   uint16_t group;
   while (CBS_get_u16(&groups, &group)) {
