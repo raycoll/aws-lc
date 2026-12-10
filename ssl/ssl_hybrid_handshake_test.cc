@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR ISC
 
 #include <openssl/ssl.h>
+
+#include <algorithm>
+
 #include "../crypto/test/test_util.h"
 #include "ssl_common_test.h"
 
@@ -479,6 +482,95 @@ TEST(SSLTest, ReuseHybridKeyShareHintWithoutTicket) {
     ASSERT_TRUE(CompleteHandshakes(client.get(), server.get()));
     EXPECT_FALSE(SSL_session_reused(client.get()));
     EXPECT_EQ(!repeat, SSL_used_hello_retry_request(client.get()));
+    hint = SSL_get_key_share_hint(client.get());
+    ASSERT_EQ(SSL_GROUP_SECP384R1_MLKEM1024, hint);
+  }
+}
+
+TEST(SSLTest, LearnAdvertisedHybridGroupWithoutTicket) {
+  UniquePtr<SSL_CTX> client_ctx(SSL_CTX_new(TLS_method()));
+  UniquePtr<SSL_CTX> server_ctx = CreateContextWithTestCertificate(TLS_method());
+  ASSERT_TRUE(client_ctx);
+  ASSERT_TRUE(server_ctx);
+  ASSERT_TRUE(SSL_CTX_set1_groups_list(
+      client_ctx.get(), "X25519MLKEM768:SecP384r1MLKEM1024:X25519"));
+  ASSERT_TRUE(SSL_CTX_set_num_tickets(server_ctx.get(), 0));
+
+  // Model a peer which accepts an available hybrid share without a retry.
+  // Inspect the extension received by the server on each connection.
+  std::vector<uint16_t> shares;
+  SSL_CTX_set_client_hello_cb(
+      server_ctx.get(),
+      [](SSL *ssl, int *, void *arg) -> int {
+        auto *offered = static_cast<std::vector<uint16_t> *>(arg);
+        const uint8_t *data;
+        size_t len;
+        if (!SSL_client_hello_get0_ext(ssl, TLSEXT_TYPE_key_share, &data,
+                                       &len)) {
+          return SSL_CLIENT_HELLO_ERROR;
+        }
+        CBS extension, entries;
+        CBS_init(&extension, data, len);
+        if (!CBS_get_u16_length_prefixed(&extension, &entries) ||
+            CBS_len(&extension) != 0) {
+          return SSL_CLIENT_HELLO_ERROR;
+        }
+        while (CBS_len(&entries) != 0) {
+          uint16_t group;
+          CBS key;
+          if (!CBS_get_u16(&entries, &group) ||
+              !CBS_get_u16_length_prefixed(&entries, &key) || !CBS_len(&key)) {
+            return SSL_CLIENT_HELLO_ERROR;
+          }
+          offered->push_back(group);
+        }
+        int nid = std::find(offered->begin(), offered->end(),
+                            SSL_GROUP_SECP384R1_MLKEM1024) != offered->end()
+                      ? NID_SecP384r1MLKEM1024
+                      : NID_X25519MLKEM768;
+        return SSL_set1_groups(ssl, &nid, 1) ? SSL_CLIENT_HELLO_SUCCESS
+                                             : SSL_CLIENT_HELLO_ERROR;
+      },
+      &shares);
+
+  // Send the peer's preference in its authenticated EncryptedExtensions.
+  // The normal TLS method includes these bytes in the handshake transcript.
+  SSL_PROTOCOL_METHOD peer = *TLS_method()->method;
+  peer.add_message = [](SSL *ssl, Array<uint8_t> msg) -> bool {
+    if (msg[0] == SSL3_MT_ENCRYPTED_EXTENSIONS) {
+      static const uint8_t kEncryptedExtensions[] = {
+          SSL3_MT_ENCRYPTED_EXTENSIONS, 0, 0, 12, 0, 10,
+          0, TLSEXT_TYPE_supported_groups, 0, 6, 0, 4,
+          0x11, 0xed,  // SecP384r1MLKEM1024
+          0x11, 0xec,  // X25519MLKEM768
+      };
+      if (!msg.CopyFrom(kEncryptedExtensions)) {
+        return false;
+      }
+    }
+    return TLS_method()->method->add_message(ssl, std::move(msg));
+  };
+
+  uint16_t hint = 0;
+  for (bool repeat : {false, true}) {
+    SCOPED_TRACE(repeat);
+    shares.clear();
+    UniquePtr<SSL> client, server;
+    ASSERT_TRUE(CreateClientAndServer(&client, &server, client_ctx.get(),
+                                      server_ctx.get()));
+    server->method = &peer;
+    if (repeat) {
+      ASSERT_TRUE(SSL_set1_server_supported_groups_hint(client.get(), &hint, 1));
+    }
+    ASSERT_TRUE(CompleteHandshakes(client.get(), server.get()));
+    EXPECT_FALSE(SSL_session_reused(client.get()));
+    EXPECT_FALSE(SSL_used_hello_retry_request(client.get()));
+    const std::vector<uint16_t> expected =
+        repeat ? std::vector<uint16_t>{SSL_GROUP_SECP384R1_MLKEM1024}
+               : std::vector<uint16_t>{SSL_GROUP_X25519_MLKEM768,
+                                       SSL_GROUP_X25519};
+    EXPECT_EQ(expected, shares);
+    EXPECT_EQ(expected[0], SSL_get_group_id(client.get()));
     hint = SSL_get_key_share_hint(client.get());
     ASSERT_EQ(SSL_GROUP_SECP384R1_MLKEM1024, hint);
   }

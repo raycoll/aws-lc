@@ -1432,7 +1432,7 @@ type serverExtensions struct {
 	supportedVersion          uint16
 	supportedPoints           []uint8
 	supportedCurves           []CurveID
-	trailingGroupData         bool
+	supportedGroupsData       []byte
 	quicTransportParams       []byte
 	quicTransportParamsLegacy []byte
 	serverNameAck             bool
@@ -1536,7 +1536,10 @@ func (m *serverExtensions) marshal(extensions *cryptobyte.Builder) {
 			addUint8LengthPrefixedBytes(supportedPointsList, m.supportedPoints)
 		})
 	}
-	if len(m.supportedCurves) > 0 {
+	if m.supportedGroupsData != nil {
+		extensions.AddUint16(extensionSupportedCurves)
+		addUint16LengthPrefixedBytes(extensions, m.supportedGroupsData)
+	} else if len(m.supportedCurves) > 0 {
 		// https://tools.ietf.org/html/rfc8446#section-4.2.7
 		extensions.AddUint16(extensionSupportedCurves)
 		extensions.AddUint16LengthPrefixed(func(supportedCurvesList *cryptobyte.Builder) {
@@ -1545,9 +1548,6 @@ func (m *serverExtensions) marshal(extensions *cryptobyte.Builder) {
 					supportedCurves.AddUint16(uint16(curve))
 				}
 			})
-			if m.trailingGroupData {
-				supportedCurvesList.AddUint8(0)
-			}
 		})
 	}
 	if len(m.quicTransportParams) > 0 {

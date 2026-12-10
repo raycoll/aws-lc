@@ -12367,17 +12367,39 @@ func addCurveTests() {
 		flags: []string{"-curves", "23", "-curves", "24", "-expect-curve-id", "23", "-expect-key-share-hint", "24"},
 	})
 	testCases = append(testCases, testCase{
-		name: "KeyShareHint-IgnoresMalformedServerList",
+		name: "KeyShareHint-NoEligibleServerGroup",
 		config: Config{
-			MaxVersion:       VersionTLS13,
-			CurvePreferences: []CurveID{CurveP384, CurveP256},
+			MinVersion: VersionTLS13,
+			MaxVersion: VersionTLS13,
 			Bugs: ProtocolBugs{
-				SendServerSupportedCurves: true,
-				TrailingServerGroupData:   true,
+				ServerSupportedGroupsData: []byte{0, 2, 0, byte(CurveP521)},
 			},
 		},
-		flags: []string{"-curves", "23", "-curves", "24", "-expect-key-share-hint", "23"},
+		flags: []string{"-curves", "23", "-expect-curve-id", "23", "-expect-key-share-hint", "23"},
 	})
+	for _, t := range []struct {
+		name string
+		data []byte
+	}{
+		{"Truncated", []byte{0, 4, 0, byte(CurveP384)}},
+		{"Empty", []byte{0, 0}},
+		{"OddLength", []byte{0, 3, 0, byte(CurveP384), 0}},
+		{"TrailingData", []byte{0, 2, 0, byte(CurveP384), 0}},
+	} {
+		testCases = append(testCases, testCase{
+			name: "KeyShareHint-InvalidServerList-" + t.name,
+			config: Config{
+				MinVersion: VersionTLS13,
+				MaxVersion: VersionTLS13,
+				Bugs: ProtocolBugs{
+					ServerSupportedGroupsData: t.data,
+				},
+			},
+			shouldFail:         true,
+			expectedError:      ":DECODE_ERROR:",
+			expectedLocalError: "remote error: error decoding message",
+		})
+	}
 	testCases = append(testCases, testCase{
 		name: "KeyShareHint-MatchesInClientOrder",
 		config: Config{
