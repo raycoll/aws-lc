@@ -484,6 +484,7 @@ int PEM_write(FILE *fp, const char *name, const char *header,
 int PEM_write_bio(BIO *bp, const char *name, const char *header,
                   const unsigned char *data, long len) {
   int nlen, n, outl;
+  size_t buf_len = PEM_BUFSIZE * 8;
   long i, j;
   unsigned char *buf = NULL;
   EVP_ENCODE_CTX ctx;
@@ -505,7 +506,14 @@ int PEM_write_bio(BIO *bp, const char *name, const char *header,
     }
   }
 
-  buf = OPENSSL_malloc(PEM_BUFSIZE * 8);
+  if (len > 0 && len <= PEM_BUFSIZE * 5) {
+    // For a single update, allow one 65-byte output line (including the
+    // newline) per 48 bytes of input, rounded up, plus a terminating NUL.
+    // The final partial line, if any, reuses this buffer.
+    OPENSSL_STATIC_ASSERT(sizeof(ctx.data) == 48, base64_input_line_size_changed);
+    buf_len = ((size_t)len + 47) / 48 * 65 + 1;
+  }
+  buf = OPENSSL_malloc(buf_len);
   if (buf == NULL) {
     goto err;
   }
