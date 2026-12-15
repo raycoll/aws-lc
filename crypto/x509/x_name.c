@@ -79,8 +79,6 @@ IMPLEMENT_EXTERN_ASN1(X509_NAME, V_ASN1_SEQUENCE, x509_name_ff)
 
 IMPLEMENT_ASN1_FUNCTIONS(X509_NAME)
 
-IMPLEMENT_ASN1_DUP_FUNCTION(X509_NAME)
-
 static int x509_name_ex_new(ASN1_VALUE **val, const ASN1_ITEM *it) {
   X509_NAME *ret = NULL;
   ret = OPENSSL_malloc(sizeof(X509_NAME));
@@ -133,9 +131,9 @@ static void local_sk_X509_NAME_ENTRY_pop_free(STACK_OF(X509_NAME_ENTRY) *ne) {
   sk_X509_NAME_ENTRY_pop_free(ne, X509_NAME_ENTRY_free);
 }
 
-static int x509_name_ex_d2i(ASN1_VALUE **val, const unsigned char **in,
-                            long len, const ASN1_ITEM *it, int tag, int aclass,
-                            char opt, ASN1_TLC *ctx) {
+static int x509_name_decode(ASN1_VALUE **val, const unsigned char **in,
+                            long len, int tag, int aclass, char opt,
+                            ASN1_TLC *ctx, const X509_NAME *source) {
   const unsigned char *p = *in, *q;
   STACK_OF(STACK_OF_X509_NAME_ENTRY) *intname = NULL;
   X509_NAME *nm = NULL;
@@ -185,8 +183,16 @@ static int x509_name_ex_d2i(ASN1_VALUE **val, const unsigned char **in,
       (void)sk_X509_NAME_ENTRY_set(entries, j, NULL);
     }
   }
-  ret = x509_name_canon(nm);
-  if (!ret) {
+  if (source != NULL && source->canon_enc != NULL &&
+      source->canon_enclen > 0) {
+    // For a duplicate, |*in| is the source's own cached DER. The canonical
+    // form was computed from the same name. Give the duplicate its own copy.
+    nm->canon_enc = OPENSSL_memdup(source->canon_enc, source->canon_enclen);
+    if (nm->canon_enc == NULL) {
+      goto err;
+    }
+    nm->canon_enclen = source->canon_enclen;
+  } else if (!x509_name_canon(nm)) {
     goto err;
   }
   sk_STACK_OF_X509_NAME_ENTRY_pop_free(intname, local_sk_X509_NAME_ENTRY_free);
@@ -202,11 +208,37 @@ err:
   return 0;
 }
 
+static int x509_name_ex_d2i(ASN1_VALUE **val, const unsigned char **in,
+                            long len, const ASN1_ITEM *it, int tag, int aclass,
+                            char opt, ASN1_TLC *ctx) {
+  return x509_name_decode(val, in, len, tag, aclass, opt, ctx, NULL);
+}
+
+X509_NAME *X509_NAME_dup(X509_NAME *name) {
+  if (name == NULL || i2d_X509_NAME(name, NULL) <= 0) {
+    return NULL;
+  }
+  // Decode the entries from the cached DER, retaining the decoder's
+  // handling of multi-valued sets, aliases, and the X509_NAME_MAX limit.
+  const uint8_t *der = (const uint8_t *)name->bytes->data;
+  ASN1_VALUE *out = NULL;
+  if (x509_name_decode(&out, &der, (long)name->bytes->length, -1, 0, 0,
+                       NULL, name) <= 0) {
+    return NULL;
+  }
+  return (X509_NAME *)out;
+}
+
 static int x509_name_ex_i2d(ASN1_VALUE **val, unsigned char **out,
                             const ASN1_ITEM *it, int tag, int aclass) {
   X509_NAME *a = (X509_NAME *)*val;
-  if (a->modified && (!x509_name_encode(a) || !x509_name_canon(a))) {
-    return -1;
+  if (a->modified) {
+    if (!x509_name_encode(a) || !x509_name_canon(a)) {
+      return -1;
+    }
+    // A duplicate may reuse the canonical encoding. Publish both caches
+    // together so a failed refresh is retried in full.
+    a->modified = 0;
   }
   int ret = a->bytes->length;
   if (out != NULL) {
@@ -260,7 +292,6 @@ static int x509_name_encode(X509_NAME *a) {
     goto err;
   }
   sk_STACK_OF_X509_NAME_ENTRY_pop_free(intname, local_sk_X509_NAME_ENTRY_free);
-  a->modified = 0;
   return 1;
 err:
   sk_STACK_OF_X509_NAME_ENTRY_pop_free(intname, local_sk_X509_NAME_ENTRY_free);
