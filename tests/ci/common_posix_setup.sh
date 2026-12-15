@@ -170,7 +170,8 @@ function verify_symbols_prefixed {
 
 function build_prefix_and_test {
   CUSTOM_PREFIX=aws_lc_1_1_0
-  run_build "$@"
+  # Only the static libraries supply symbols for the prefixed build.
+  run_build "$@" -DBUILD_TESTING=OFF -DBUILD_TOOL=OFF
   generate_symbols_file
   run_build "$@" "-DBORINGSSL_PREFIX=${CUSTOM_PREFIX}" "-DBORINGSSL_PREFIX_SYMBOLS=${SRC_ROOT}/symbols.txt"
   verify_symbols_prefixed
