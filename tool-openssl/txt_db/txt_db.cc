@@ -182,10 +182,6 @@ int TXT_DB_create_index(bssl::UniquePtr<TXT_DB> &db, int field, int (*qual)(OPEN
       db->arg2 = i;
       return 0;
     }
-    if (lh_OPENSSL_STRING_retrieve(idx.get(), r) == NULL) {
-      db->error = DB_ERROR_MALLOC;
-      return 0;
-    }
   }
   lh_OPENSSL_STRING_free(db->index[field]);
   db->index[field] = idx.release();
