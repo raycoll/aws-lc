@@ -19,8 +19,8 @@ std::string GetTestData(const char *path);
 
 class StringLineReader : public FileTest::LineReader {
  public:
-  explicit StringLineReader(const std::string &data)
-      : data_(data), offset_(0) {}
+  explicit StringLineReader(std::string data)
+      : data_(std::move(data)), offset_(0) {}
 
   FileTest::ReadResult ReadLine(char *out, size_t len) override {
     assert(len > 0);
