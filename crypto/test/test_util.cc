@@ -72,11 +72,14 @@ std::vector<uint8_t> HexToBytes(const char *str) {
 
 std::string EncodeHex(bssl::Span<const uint8_t> in) {
   static const char kHexDigits[] = "0123456789abcdef";
-  std::string ret;
-  ret.reserve(in.size() * 2);
+  if (in.size() > SIZE_MAX / 2) {
+    abort();
+  }
+  std::string ret(in.size() * 2, '\0');
+  size_t pos = 0;
   for (uint8_t b : in) {
-    ret += kHexDigits[b >> 4];
-    ret += kHexDigits[b & 0xf];
+    ret[pos++] = kHexDigits[b >> 4];
+    ret[pos++] = kHexDigits[b & 0xf];
   }
   return ret;
 }
