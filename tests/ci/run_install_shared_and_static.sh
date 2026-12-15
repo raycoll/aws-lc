@@ -246,10 +246,7 @@ int main() {
 }
 EOF
 
-# create installation with static libcrypto.a
-install_aws_lc install-static BUILD_SHARED_LIBS=OFF
-
-# compile the test app with libcrypto.a
+# Link the standalone test against the static-only installation used above.
 ${CC} ${MYAPP_SRC_DIR}/static_constructor_test.c ${SCRATCH_DIR}/install-static/lib/libcrypto.a -pthread -I${SCRATCH_DIR}/install-static/include -o ${MYAPP_SRC_DIR}/static_constructor_test
 
 # verify that the test app returns success
