@@ -448,25 +448,30 @@ bool ssl_cert_private_keys_supports_signature_algorithm(SSL_HANDSHAKE *hs,
   }
 
   for (size_t i = 0; i < cert->cert_private_keys.size(); i++) {
-    EVP_PKEY *private_key = cert->cert_private_keys[i].privatekey.get();
-    UniquePtr<EVP_PKEY> public_key =
-        ssl_cert_parse_leaf_pubkey(cert->cert_private_keys[i].chain.get());
-    if (private_key != nullptr && public_key != nullptr) {
-      if (tls12_pkey_supports_cipher_auth(hs, private_key) &&
-          pkey_supports_algorithm(ssl, private_key, sigalg)) {
-        if (!ssl_public_key_rsa_pss_check(public_key.get(), sigalg)) {
-          return false;
-        }
-
-        // Update certificate slot index if all checks have passed.
-        //
-        // If the server has a valid private key available to use, we switch to
-        // using that certificate for the rest of the connection.
-        cert->cert_private_key_idx = (int)i;
-        hs->local_pubkey = std::move(public_key);
-        return true;
-      }
+    const CERT_PKEY &slot = cert->cert_private_keys[i];
+    EVP_PKEY *private_key = slot.privatekey.get();
+    // A key may be configured before its leaf. Skip incomplete slots and
+    // incompatible signature schemes before parsing the leaf public key.
+    if (private_key == nullptr ||
+        sk_CRYPTO_BUFFER_value(slot.chain.get(), 0) == nullptr ||
+        !tls12_pkey_supports_cipher_auth(hs, private_key) ||
+        !pkey_supports_algorithm(ssl, private_key, sigalg)) {
+      continue;
     }
+
+    UniquePtr<EVP_PKEY> public_key =
+        ssl_cert_parse_leaf_pubkey(slot.chain.get());
+    if (!public_key) {
+      continue;
+    }
+    if (!ssl_public_key_rsa_pss_check(public_key.get(), sigalg)) {
+      return false;
+    }
+
+    // Use the selected certificate for the rest of the connection.
+    cert->cert_private_key_idx = (int)i;
+    hs->local_pubkey = std::move(public_key);
+    return true;
   }
   return false;
 }
