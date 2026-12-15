@@ -66,7 +66,7 @@ static std::pair<std::string, std::string> ParseKeyValue(const char *str, const 
     key = StripSpace(str, delimiter - str);
     value = StripSpace(delimiter + 1, str + len - delimiter - 1);
   }
-  return {key, value};
+  return {std::move(key), std::move(value)};
 }
 
 FileTest::ReadResult FileTest::ReadNext() {
@@ -176,7 +176,7 @@ FileTest::ReadResult FileTest::ReadNext() {
         }
         std::string key, value;
         std::tie(key, value) = ParseKeyValue(kv.c_str(), idx);
-        instructions_[key] = value;
+        instructions_[key] = std::move(value);
         if (idx == kv.size())
           break;
         kv = kv.substr(idx + 1);
@@ -203,7 +203,6 @@ FileTest::ReadResult FileTest::ReadNext() {
       }
 
       unused_attributes_.insert(mapped_key);
-      attributes_[mapped_key] = value;
       if (start_line_ == 0) {
         // This is the start of a test.
         type_ = mapped_key;
@@ -213,6 +212,7 @@ FileTest::ReadResult FileTest::ReadNext() {
           unused_instructions_.insert(kv.first);
         }
       }
+      attributes_[mapped_key] = std::move(value);
     }
   }
 }
