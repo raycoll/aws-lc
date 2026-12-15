@@ -3,6 +3,7 @@
 # Copyright (c) 2015, Google Inc.
 # SPDX-License-Identifier: ISC
 
+from concurrent.futures import ThreadPoolExecutor
 import io
 import optparse
 import os
@@ -130,7 +131,9 @@ def WriteAsmFiles(perlasms):
   """Generates asm files from perlasm directives for each supported OS x
   platform combination."""
 
-  for osarch in OS_ARCH_COMBOS:
+  # Each platform writes to a separate directory. Keep the commands for
+  # each platform sequential and bound the number of concurrent subprocesses.
+  def write_platform(osarch):
     (osname, arch, perlasm_style, extra_args, asm_ext) = osarch
     key = (osname, arch)
     outDir = os.path.join(DEST_DIR, ('%s-%s' % key))
@@ -144,6 +147,9 @@ def WriteAsmFiles(perlasms):
       if arch in ArchForAsmFilename(filename):
         PerlAsm(os.path.join(DEST_DIR, output), perlasm['input'], perlasm_style,
                 perlasm['extra_args'] + extra_args)
+
+  with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+    list(pool.map(write_platform, OS_ARCH_COMBOS))
 
 def ExtractVariablesFromCMakeFile(cmakefile):
   """Parses the contents of the CMakeLists.txt file passed as an argument and
