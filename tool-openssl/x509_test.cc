@@ -11,6 +11,7 @@
 #include <functional>
 #include <limits>
 #include <sstream>
+#include <utility>
 #if !defined(OPENSSL_WINDOWS)
 #include <unistd.h>
 #endif
@@ -42,6 +43,40 @@ static std::string SerialFilePath(const std::string &ca_path) {
 
 class X509Test : public ::testing::Test {
  protected:
+  // Generate the input material once per suite. Each test still writes
+  // its own files and the command under test reads independent objects.
+  static bssl::UniquePtr<EVP_PKEY> input_key_;
+  static bssl::UniquePtr<X509> input_cert_;
+  static bssl::UniquePtr<X509> ca_cert_;
+  static bssl::UniquePtr<EVP_PKEY> ca_key_;
+
+  static void SetUpTestSuite() {
+    CreateAndSignX509Certificate(input_cert_, nullptr);
+    ASSERT_TRUE(input_cert_);
+
+    bssl::UniquePtr<EVP_PKEY> key(EVP_PKEY_new());
+    ASSERT_TRUE(key);
+    bssl::UniquePtr<RSA> rsa(RSA_new());
+    ASSERT_TRUE(rsa);
+    bssl::UniquePtr<BIGNUM> bn(BN_new());
+    ASSERT_TRUE(bn && rsa && BN_set_word(bn.get(), RSA_F4) &&
+                RSA_generate_key_ex(rsa.get(), 2048, bn.get(), nullptr));
+    ASSERT_TRUE(EVP_PKEY_assign_RSA(key.get(), rsa.release()));
+    input_key_ = std::move(key);
+
+    // Set up mini-CA
+    CreateAndSignX509Certificate(ca_cert_, &ca_key_);
+    ASSERT_TRUE(ca_cert_);
+    ASSERT_TRUE(ca_key_);
+  }
+
+  static void TearDownTestSuite() {
+    input_key_.reset();
+    input_cert_.reset();
+    ca_cert_.reset();
+    ca_key_.reset();
+  }
+
   void SetUp() override {
     ASSERT_GT(createTempFILEpath(in_path), 0u);
     ASSERT_GT(createTempFILEpath(csr_path), 0u);
@@ -56,78 +91,59 @@ class X509Test : public ::testing::Test {
     ASSERT_GT(createTempFILEpath(protected_ca_cert_path), 0u);
     ASSERT_GT(createTempFILEpath(protected_ca_key_path), 0u);
 
-    bssl::UniquePtr<X509> x509;
-    CreateAndSignX509Certificate(x509, nullptr);
-    ASSERT_TRUE(x509);
-
-    bssl::UniquePtr<EVP_PKEY> pkey(EVP_PKEY_new());
-    ASSERT_TRUE(pkey);
-    bssl::UniquePtr<RSA> rsa(RSA_new());
-    ASSERT_TRUE(rsa);
-    bssl::UniquePtr<BIGNUM> bn(BN_new());
-    ASSERT_TRUE(bn && rsa && BN_set_word(bn.get(), RSA_F4) &&
-                RSA_generate_key_ex(rsa.get(), 2048, bn.get(), nullptr));
-    ASSERT_TRUE(EVP_PKEY_assign_RSA(pkey.get(), rsa.release()));
-
+    ASSERT_TRUE(input_key_ && input_cert_ && ca_cert_ && ca_key_);
     ScopedFILE signkey_file(fopen(signkey_path, "wb"));
     ASSERT_TRUE(signkey_file);
-    ASSERT_TRUE(PEM_write_PrivateKey(signkey_file.get(), pkey.get(), nullptr,
-                                     nullptr, 0, nullptr, nullptr));
+    ASSERT_TRUE(PEM_write_PrivateKey(signkey_file.get(), input_key_.get(),
+                                     nullptr, nullptr, 0, nullptr, nullptr));
 
     ScopedFILE protected_signkey_file(fopen(protected_signkey_path, "wb"));
     ASSERT_TRUE(protected_signkey_file);
     ASSERT_TRUE(PEM_write_PrivateKey(
-        protected_signkey_file.get(), pkey.get(), EVP_aes_256_cbc(),
+        protected_signkey_file.get(), input_key_.get(), EVP_aes_256_cbc(),
         (unsigned char *)"testpassword", 12, nullptr, nullptr));
 
     ScopedFILE in_file(fopen(in_path, "wb"));
     ASSERT_TRUE(in_file);
-    ASSERT_TRUE(PEM_write_X509(in_file.get(), x509.get()));
+    ASSERT_TRUE(PEM_write_X509(in_file.get(), input_cert_.get()));
 
     // Write DER certificate
     ScopedFILE der_file(fopen(der_cert_path, "wb"));
     ASSERT_TRUE(der_file);
-    ASSERT_TRUE(i2d_X509_fp(der_file.get(), x509.get()));
+    ASSERT_TRUE(i2d_X509_fp(der_file.get(), input_cert_.get()));
 
     bssl::UniquePtr<X509_REQ> csr(X509_REQ_new());
     ASSERT_TRUE(csr);
-    X509_REQ_set_pubkey(csr.get(), pkey.get());
-    X509_REQ_sign(csr.get(), pkey.get(), EVP_sha256());
+    X509_REQ_set_pubkey(csr.get(), input_key_.get());
+    X509_REQ_sign(csr.get(), input_key_.get(), EVP_sha256());
 
     ScopedFILE csr_file(fopen(csr_path, "wb"));
     ASSERT_TRUE(csr_file);
     ASSERT_TRUE(PEM_write_X509_REQ(csr_file.get(), csr.get()));
 
-    // Set up mini-CA
-    bssl::UniquePtr<X509> ca;
-    bssl::UniquePtr<EVP_PKEY> ca_pkey;
-    CreateAndSignX509Certificate(ca, &ca_pkey);
-    ASSERT_TRUE(ca);
-    ASSERT_TRUE(ca_pkey);
-
     ScopedFILE ca_cert_file(fopen(ca_cert_path, "wb"));
     ASSERT_TRUE(ca_cert_file);
-    ASSERT_TRUE(PEM_write_X509(ca_cert_file.get(), ca.get()));
-    ASSERT_TRUE(PEM_write_PrivateKey(ca_cert_file.get(), ca_pkey.get(), nullptr,
+    ASSERT_TRUE(PEM_write_X509(ca_cert_file.get(), ca_cert_.get()));
+    ASSERT_TRUE(PEM_write_PrivateKey(ca_cert_file.get(), ca_key_.get(), nullptr,
                                      nullptr, 0, nullptr, nullptr));
 
     ScopedFILE protected_ca_cert_file(fopen(protected_ca_cert_path, "wb"));
     ASSERT_TRUE(protected_ca_cert_file);
-    ASSERT_TRUE(PEM_write_X509(protected_ca_cert_file.get(), ca.get()));
+    ASSERT_TRUE(PEM_write_X509(protected_ca_cert_file.get(), ca_cert_.get()));
     ASSERT_TRUE(PEM_write_PrivateKey(
-        protected_ca_cert_file.get(), ca_pkey.get(), EVP_aes_256_cbc(),
+        protected_ca_cert_file.get(), ca_key_.get(), EVP_aes_256_cbc(),
         (unsigned char *)"testpassword", 12, nullptr, nullptr));
 
 
     ScopedFILE ca_key_file(fopen(ca_key_path, "wb"));
     ASSERT_TRUE(ca_key_file);
-    ASSERT_TRUE(PEM_write_PrivateKey(ca_key_file.get(), ca_pkey.get(), nullptr,
+    ASSERT_TRUE(PEM_write_PrivateKey(ca_key_file.get(), ca_key_.get(), nullptr,
                                      nullptr, 0, nullptr, nullptr));
 
     ScopedFILE protected_ca_key_file(fopen(protected_ca_key_path, "wb"));
     ASSERT_TRUE(protected_ca_key_file);
     ASSERT_TRUE(PEM_write_PrivateKey(
-        protected_ca_key_file.get(), ca_pkey.get(), EVP_aes_256_cbc(),
+        protected_ca_key_file.get(), ca_key_.get(), EVP_aes_256_cbc(),
         (unsigned char *)"testpassword", 12, nullptr, nullptr));
   }
   void TearDown() override {
@@ -158,6 +174,11 @@ class X509Test : public ::testing::Test {
   char protected_ca_cert_path[PATH_MAX];
   char protected_ca_key_path[PATH_MAX];
 };
+
+bssl::UniquePtr<EVP_PKEY> X509Test::input_key_;
+bssl::UniquePtr<X509> X509Test::input_cert_;
+bssl::UniquePtr<X509> X509Test::ca_cert_;
+bssl::UniquePtr<EVP_PKEY> X509Test::ca_key_;
 
 // ----------------------------- X509 Option Tests -----------------------------
 
