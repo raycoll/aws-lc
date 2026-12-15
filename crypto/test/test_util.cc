@@ -3,6 +3,7 @@
 
 #include "test_util.h"
 
+#include <array>
 #include <fstream>
 #include <ostream>
 #include <inttypes.h>
@@ -50,11 +51,21 @@ bool DecodeHex(std::vector<uint8_t> *out, const std::string &in) {
   if (in.size() % 2 != 0) {
     return false;
   }
+  // Build the decode table once for the large embedded test vectors.
+  static const auto kDigits = [] {
+    std::array<uint8_t, 256> digits;
+    for (size_t i = 0; i < digits.size(); i++) {
+      if (!OPENSSL_fromxdigit(&digits[i], static_cast<int>(i))) {
+        digits[i] = 0xff;
+      }
+    }
+    return digits;
+  }();
   out->reserve(in.size() / 2);
   for (size_t i = 0; i < in.size(); i += 2) {
-    uint8_t hi, lo;
-    if (!OPENSSL_fromxdigit(&hi, in[i]) ||
-        !OPENSSL_fromxdigit(&lo, in[i + 1])) {
+    uint8_t hi = kDigits[static_cast<uint8_t>(in[i])];
+    uint8_t lo = kDigits[static_cast<uint8_t>(in[i + 1])];
+    if (hi == 0xff || lo == 0xff) {
       return false;
     }
     out->push_back((hi << 4) | lo);
