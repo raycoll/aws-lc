@@ -19,6 +19,7 @@ jobs:
           clang_tidy_version: 21
           install_commands: >-
             /github/workspace/util/build_compilation_database.sh
+            --clang-tidy-only
             -DBUILD_AWSLC_PROVIDER=ON
             -DBUILD_SHARED_LIBS=ON
           config_file: '/github/workspace/.clang-tidy'
