@@ -488,7 +488,10 @@ SSL_CTX *SSL_CTX_new(const SSL_METHOD *method) {
     cipher_rule = TLS13_DEFAULT_CIPHER_LIST_NO_AES_HW;
   }
 
-  if (!SSL_CTX_set_ciphersuites(ret.get(), cipher_rule) ||
+  // The TLS 1.2 setter below builds the combined list. Avoid building a
+  // temporary TLS 1.3-only combined list just to discard it.
+  if (!ssl_create_cipher_list(&ret->tls13_cipher_list, has_aes_hw, cipher_rule,
+                              /*strict=*/false, /*config_tls13=*/true) ||
       !SSL_CTX_set_strict_cipher_list(ret.get(), SSL_DEFAULT_CIPHER_LIST) ||
       // Lock the SSL_CTX to the specified version, for compatibility with
       // legacy uses of SSL_METHOD.
