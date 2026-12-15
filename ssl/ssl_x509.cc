@@ -45,15 +45,17 @@ static void check_ssl_ctx_x509_method(const SSL_CTX *ctx) {
 // x509_to_buffer returns a |CRYPTO_BUFFER| that contains the serialised
 // contents of |x509|.
 UniquePtr<CRYPTO_BUFFER> x509_to_buffer(X509 *x509) {
-  uint8_t *buf = NULL;
-  int cert_len = i2d_X509(x509, &buf);
-  if (cert_len <= 0) {
-    return 0;
+  int len = i2d_X509(x509, nullptr);
+  if (len <= 0) {
+    return nullptr;
   }
 
-  UniquePtr<CRYPTO_BUFFER> buffer(CRYPTO_BUFFER_new(buf, cert_len, NULL));
-  OPENSSL_free(buf);
-
+  // Encode directly into the unpooled buffer.
+  uint8_t *out;
+  UniquePtr<CRYPTO_BUFFER> buffer(CRYPTO_BUFFER_alloc(&out, len));
+  if (!buffer || i2d_X509(x509, &out) != len) {
+    return nullptr;
+  }
   return buffer;
 }
 
