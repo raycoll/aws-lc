@@ -146,8 +146,13 @@ static int kem_pub_encode(CBB *out, const EVP_PKEY *pkey) {
 
   // See https://datatracker.ietf.org/doc/rfc9935/
   // section 4.
+  // Reserve the public key, the OID and 13 framing bytes. The BIT STRING
+  // and outer SEQUENCE each have a four-byte header, the other two headers
+  // use two bytes each, and the BIT STRING starts with a padding count.
+  uint8_t *unused;
   CBB spki, algorithm, oid, key_bitstring;
-  if (!CBB_add_asn1(out, &spki, CBS_ASN1_SEQUENCE) || // SubjectPublicKeyInfo SEQUENCE
+  if (!CBB_reserve(out, &unused, kem->public_key_len + kem->oid_len + 13) ||
+      !CBB_add_asn1(out, &spki, CBS_ASN1_SEQUENCE) || // SubjectPublicKeyInfo SEQUENCE
       !CBB_add_asn1(&spki, &algorithm, CBS_ASN1_SEQUENCE) || // algorithm: AlgorithmIdentifier SEQUENCE
       !CBB_add_asn1(&algorithm, &oid, CBS_ASN1_OBJECT) || // OBJECT IDENTIFIER
       !CBB_add_bytes(&oid, kem->oid, kem->oid_len) || // OID bytes for id-alg-ml-kem-512/768/1024, params must be absent per standard

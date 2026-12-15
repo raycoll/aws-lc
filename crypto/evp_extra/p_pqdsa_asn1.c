@@ -120,8 +120,13 @@ static int pqdsa_pub_encode(CBB *out, const EVP_PKEY *pkey) {
   }
 
   // See https://datatracker.ietf.org/doc/draft-ietf-lamps-dilithium-certificates/ section 4.
+  // Reserve the public key, the OID and 13 framing bytes. The BIT STRING
+  // and outer SEQUENCE each have a four-byte header, the other two headers
+  // use two bytes each, and the BIT STRING starts with a padding count.
+  uint8_t *unused;
   CBB spki, algorithm, oid, key_bitstring;
-  if (!CBB_add_asn1(out, &spki, CBS_ASN1_SEQUENCE) ||
+  if (!CBB_reserve(out, &unused, pqdsa->public_key_len + pqdsa->oid_len + 13) ||
+      !CBB_add_asn1(out, &spki, CBS_ASN1_SEQUENCE) ||
       !CBB_add_asn1(&spki, &algorithm, CBS_ASN1_SEQUENCE) ||
       !CBB_add_asn1(&algorithm, &oid, CBS_ASN1_OBJECT) ||
       !CBB_add_bytes(&oid, pqdsa->oid, pqdsa->oid_len) ||
