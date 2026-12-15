@@ -250,8 +250,12 @@ int X509_REQ_digest(const X509_REQ *data, const EVP_MD *type, unsigned char *md,
 
 int X509_NAME_digest(const X509_NAME *data, const EVP_MD *type,
                      unsigned char *md, unsigned int *len) {
-  return (
-      ASN1_item_digest(ASN1_ITEM_rptr(X509_NAME), type, (char *)data, md, len));
+  // Refresh modified names before hashing the original DER, as in
+  // |X509_NAME_hash_old|. The canonical form is only for comparisons.
+  if (i2d_X509_NAME((X509_NAME *)data, NULL) <= 0) {
+    return 0;
+  }
+  return EVP_Digest(data->bytes->data, data->bytes->length, md, len, type, NULL);
 }
 
 IMPLEMENT_D2I_FP(X509_SIG, d2i_PKCS8_fp, d2i_PKCS8_bio)
