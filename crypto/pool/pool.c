@@ -16,8 +16,16 @@
 #include "internal.h"
 
 
+// Only pooled buffers need to retain a hash. Every lookup key and object
+// in the pool has this layout, with |buf| as the first member.
+struct pooled_buffer {
+  CRYPTO_BUFFER buf;
+  uint32_t hash;
+};
+
 static uint32_t CRYPTO_BUFFER_hash(const CRYPTO_BUFFER *buf) {
-  return (uint32_t)SIPHASH_24(buf->pool->hash_key, buf->data, buf->len);
+  assert(buf->pool != NULL);
+  return ((const struct pooled_buffer *)buf)->hash;
 }
 
 static int CRYPTO_BUFFER_cmp(const CRYPTO_BUFFER *a, const CRYPTO_BUFFER *b) {
@@ -74,14 +82,20 @@ static void crypto_buffer_free_object(CRYPTO_BUFFER *buf) {
 static CRYPTO_BUFFER *crypto_buffer_new(const uint8_t *data, size_t len,
                                         int data_is_static,
                                         CRYPTO_BUFFER_POOL *pool) {
+  uint32_t hash = 0;
   if (pool != NULL) {
-    CRYPTO_BUFFER tmp;
-    tmp.data = (uint8_t *) data;
-    tmp.len = len;
-    tmp.pool = pool;
+    // Hash the input once, before acquiring the pool lock. The lookup,
+    // insertion and final removal all use the same pool and bytes.
+    hash = (uint32_t)SIPHASH_24(pool->hash_key, data, len);
+    struct pooled_buffer tmp;
+    tmp.hash = hash;
+    tmp.buf.data = (uint8_t *) data;
+    tmp.buf.len = len;
+    tmp.buf.pool = pool;
 
     CRYPTO_MUTEX_lock_read(&pool->lock);
-    CRYPTO_BUFFER *duplicate = lh_CRYPTO_BUFFER_retrieve(pool->bufs, &tmp);
+    CRYPTO_BUFFER *duplicate =
+        lh_CRYPTO_BUFFER_retrieve(pool->bufs, &tmp.buf);
     if (data_is_static && duplicate != NULL && !duplicate->data_is_static) {
       // If the new |CRYPTO_BUFFER| would have static data, but the duplicate
       // does not, we replace the old one with the new static version.
@@ -97,7 +111,8 @@ static CRYPTO_BUFFER *crypto_buffer_new(const uint8_t *data, size_t len,
     }
   }
 
-  CRYPTO_BUFFER *const buf = OPENSSL_zalloc(sizeof(CRYPTO_BUFFER));
+  CRYPTO_BUFFER *const buf = OPENSSL_zalloc(
+      pool == NULL ? sizeof(CRYPTO_BUFFER) : sizeof(struct pooled_buffer));
   if (buf == NULL) {
     return NULL;
   }
@@ -121,6 +136,7 @@ static CRYPTO_BUFFER *crypto_buffer_new(const uint8_t *data, size_t len,
   }
 
   buf->pool = pool;
+  ((struct pooled_buffer *)buf)->hash = hash;
 
   CRYPTO_MUTEX_lock_write(&pool->lock);
   CRYPTO_BUFFER *duplicate = lh_CRYPTO_BUFFER_retrieve(pool->bufs, buf);
