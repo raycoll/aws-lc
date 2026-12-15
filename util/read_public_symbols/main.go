@@ -975,11 +975,9 @@ func findClassesWithExportedMembers(text string) []string {
 			continue
 		}
 		after := search[idx+6:]
-		fields := strings.Fields(after)
-		if len(fields) == 0 {
-			break
-		}
-		name := fields[0]
+		// runCC has normalized whitespace to single spaces. Splitting the
+		// entire remaining translation unit for every class is quadratic.
+		name, _, _ := strings.Cut(after, " ")
 		if !identRE.MatchString(name) {
 			search = after
 			continue
