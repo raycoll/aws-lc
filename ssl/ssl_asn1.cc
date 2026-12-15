@@ -726,6 +726,26 @@ BSSL_NAMESPACE_END
 
 using namespace bssl;
 
+// Allow for the ticket and the certificates written by SSL_SESSION_to_bytes_full.
+// Keep the old hint for other fields and fall back to it if the estimate wraps.
+static size_t session_capacity_hint(const SSL_SESSION *in) {
+  const size_t kDefault = 256;
+  if (in->ticket.size() > SIZE_MAX - kDefault) {
+    return kDefault;
+  }
+  size_t capacity = kDefault + in->ticket.size();
+  if (!in->peer_sha256_valid) {
+    for (size_t i = 0; i < sk_CRYPTO_BUFFER_num(in->certs.get()); i++) {
+      size_t len = CRYPTO_BUFFER_len(sk_CRYPTO_BUFFER_value(in->certs.get(), i));
+      if (len > SIZE_MAX - capacity) {
+        return kDefault;
+      }
+      capacity += len;
+    }
+  }
+  return capacity;
+}
+
 int SSL_SESSION_to_bytes(const SSL_SESSION *in, uint8_t **out_data,
                          size_t *out_len) {
   if (in->not_resumable) {
@@ -745,7 +765,7 @@ int SSL_SESSION_to_bytes(const SSL_SESSION *in, uint8_t **out_data,
   }
 
   ScopedCBB cbb;
-  if (!CBB_init(cbb.get(), 256) ||
+  if (!CBB_init(cbb.get(), session_capacity_hint(in)) ||
       !SSL_SESSION_to_bytes_full(in, cbb.get(), 0) ||
       !CBB_finish(cbb.get(), out_data, out_len)) {
     return 0;
