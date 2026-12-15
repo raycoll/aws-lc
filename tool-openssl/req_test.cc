@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cstdarg>
+#include <utility>
 #if defined(OPENSSL_WINDOWS)
 #include <direct.h>
 #include <io.h>
@@ -175,6 +176,27 @@ class ScopedStdinRedirect {
 
 class ReqTest : public ::testing::Test {
  protected:
+  // Generate the input material once per suite. Each test still writes
+  // its own files and the command under test reads independent objects.
+  static bssl::UniquePtr<EVP_PKEY> input_key_;
+
+  static void SetUpTestSuite() {
+    // Create a test private key
+    bssl::UniquePtr<EVP_PKEY> key(EVP_PKEY_new());
+    ASSERT_TRUE(key);
+    bssl::UniquePtr<RSA> rsa(RSA_new());
+    ASSERT_TRUE(rsa);
+    bssl::UniquePtr<BIGNUM> bn(BN_new());
+    ASSERT_TRUE(bn && rsa && BN_set_word(bn.get(), RSA_F4) &&
+                RSA_generate_key_ex(rsa.get(), 2048, bn.get(), nullptr));
+    ASSERT_TRUE(EVP_PKEY_assign_RSA(key.get(), rsa.release()));
+    input_key_ = std::move(key);
+  }
+
+  static void TearDownTestSuite() {
+    input_key_.reset();
+  }
+
   void SetUp() override {
     ASSERT_GT(createTempFILEpath(input_key_path), 0u);
     ASSERT_GT(createTempFILEpath(output_key_path), 0u);
@@ -195,27 +217,18 @@ class ReqTest : public ::testing::Test {
     ASSERT_EQ(chdir(temp_dir_path), 0);
 #endif
 
-    // Create a test private key
-    bssl::UniquePtr<EVP_PKEY> pkey(EVP_PKEY_new());
-    ASSERT_TRUE(pkey);
-    bssl::UniquePtr<RSA> rsa(RSA_new());
-    ASSERT_TRUE(rsa);
-    bssl::UniquePtr<BIGNUM> bn(BN_new());
-    ASSERT_TRUE(bn && rsa && BN_set_word(bn.get(), RSA_F4) &&
-                RSA_generate_key_ex(rsa.get(), 2048, bn.get(), nullptr));
-    ASSERT_TRUE(EVP_PKEY_assign_RSA(pkey.get(), rsa.release()));
-
+    ASSERT_TRUE(input_key_);
     // Write unencrypted key for -key input
     ScopedFILE key_file(fopen(input_key_path, "wb"));
     ASSERT_TRUE(key_file);
-    ASSERT_TRUE(PEM_write_PrivateKey(key_file.get(), pkey.get(), nullptr,
+    ASSERT_TRUE(PEM_write_PrivateKey(key_file.get(), input_key_.get(), nullptr,
                                      nullptr, 0, nullptr, nullptr));
 
     // Write encrypted key for -key input with -passin
     ScopedFILE protected_key_file(fopen(protected_key_path, "wb"));
     ASSERT_TRUE(protected_key_file);
     ASSERT_TRUE(PEM_write_PrivateKey(
-        protected_key_file.get(), pkey.get(), EVP_aes_256_cbc(),
+        protected_key_file.get(), input_key_.get(), EVP_aes_256_cbc(),
         (unsigned char *)"testpassword", 12, nullptr, nullptr));
   }
 
@@ -256,6 +269,8 @@ class ReqTest : public ::testing::Test {
   char temp_dir_path[PATH_MAX];  // Temporary directory for test isolation
   char original_dir[PATH_MAX];   // Original working directory
 };
+
+bssl::UniquePtr<EVP_PKEY> ReqTest::input_key_;
 
 TEST_F(ReqTest, GenerateRSAKey) {
   args_list_t args = {
