@@ -48,8 +48,8 @@ class CATest : public ::testing::Test {
     // Create temp directory for new certificates
     ASSERT_GT(createTempDirPath(new_certs_dir), 0u);
 
-    // Create a test CA key and certificate first (needed for CSR)
-    CreateTestCAKeyAndCert();
+    // Write the suite key and create a fresh CA certificate.
+    ASSERT_NO_FATAL_FAILURE(CreateTestCAKeyAndCert());
     
     // Create a test CSR using the same key (self-signed)
     CreateTestCSR();
@@ -137,7 +137,7 @@ class CATest : public ::testing::Test {
 #endif
   }
 
-  void CreateTestCAKeyAndCert() {
+  static void SetUpTestSuite() {
     // Create CA private key - this will be used for both CA and CSR signing
     bssl::UniquePtr<EVP_PKEY> ca_pkey(EVP_PKEY_new());
     ASSERT_TRUE(ca_pkey);
@@ -147,19 +147,25 @@ class CATest : public ::testing::Test {
     ASSERT_TRUE(ca_bn && BN_set_word(ca_bn.get(), RSA_F4) &&
                 RSA_generate_key_ex(ca_rsa.get(), 2048, ca_bn.get(), nullptr));
     ASSERT_TRUE(EVP_PKEY_assign_RSA(ca_pkey.get(), ca_rsa.release()));
+    test_ca_key_ = std::move(ca_pkey);
+  }
 
+  static void TearDownTestSuite() { test_ca_key_.reset(); }
+
+  void CreateTestCAKeyAndCert() {
+    ASSERT_TRUE(test_ca_key_);
     // Write CA key (unencrypted)
     ScopedFILE ca_key_file(fopen(ca_key_path, "wb"));
     ASSERT_TRUE(ca_key_file);
-    ASSERT_TRUE(PEM_write_PrivateKey(ca_key_file.get(), ca_pkey.get(), nullptr,
-                                     nullptr, 0, nullptr, nullptr));
+    ASSERT_TRUE(PEM_write_PrivateKey(ca_key_file.get(), test_ca_key_.get(),
+                                     nullptr, nullptr, 0, nullptr, nullptr));
     
     // Write CA key (encrypted for password tests)
     ScopedFILE protected_key_file(fopen(protected_key_path, "wb"));
     ASSERT_TRUE(protected_key_file);
-    ASSERT_TRUE(PEM_write_PrivateKey(protected_key_file.get(), ca_pkey.get(), 
-                                     EVP_aes_256_cbc(),
-                                     (unsigned char*)"testpassword", 12, nullptr, nullptr));
+    ASSERT_TRUE(PEM_write_PrivateKey(
+        protected_key_file.get(), test_ca_key_.get(), EVP_aes_256_cbc(),
+        (unsigned char *)"testpassword", 12, nullptr, nullptr));
 
     // Create CA certificate (self-signed)
     bssl::UniquePtr<X509> ca_cert(X509_new());
@@ -185,22 +191,20 @@ class CATest : public ::testing::Test {
     ASSERT_TRUE(X509_set_issuer_name(ca_cert.get(), ca_name.get()));
     
     // Set public key
-    ASSERT_TRUE(X509_set_pubkey(ca_cert.get(), ca_pkey.get()));
+    ASSERT_TRUE(X509_set_pubkey(ca_cert.get(), test_ca_key_.get()));
     
     // Sign certificate
-    ASSERT_TRUE(X509_sign(ca_cert.get(), ca_pkey.get(), EVP_sha256()));
+    ASSERT_TRUE(X509_sign(ca_cert.get(), test_ca_key_.get(), EVP_sha256()));
 
     ScopedFILE ca_cert_file(fopen(ca_cert_path, "wb"));
     ASSERT_TRUE(ca_cert_file);
     ASSERT_TRUE(PEM_write_X509(ca_cert_file.get(), ca_cert.get()));
 
-    test_ca_key_ = std::move(ca_pkey);
     test_ca_cert_ = std::move(ca_cert);
   }
 
   void CreateTestCSR() {
-    // For self-signed certificates, the CSR must be signed with the same key as the CA
-    // Use the CA key that was created in CreateTestCAKeyAndCert()
+    // Use the same suite key for the CSR and CA certificate.
     ASSERT_TRUE(test_ca_key_) << "CA key must be created before CSR";
 
     // Create a certificate signing request
@@ -356,7 +360,7 @@ subjectAltName = DNS:alt.example.com
   char new_certs_dir[PATH_MAX];
   
   // CA key used for both CA operations and CSR signing (self-signed)
-  bssl::UniquePtr<EVP_PKEY> test_ca_key_;
+  static bssl::UniquePtr<EVP_PKEY> test_ca_key_;
   bssl::UniquePtr<X509> test_ca_cert_;
   
   // ED25519 key for testing DEF_DGST_REQUIRED behavior
@@ -423,7 +427,6 @@ subjectAltName = DNS:alt.example.com
   }
 
   void CreateTestED25519CSR() {
-    // For self-signed certificates, the CSR must be signed with the same key as the CA
     ASSERT_TRUE(test_ed25519_key_) << "ED25519 key must be created before CSR";
 
     // Create a certificate signing request
@@ -449,6 +452,8 @@ subjectAltName = DNS:alt.example.com
     ASSERT_TRUE(PEM_write_X509_REQ(csr_file.get(), req.get()));
   }
 };
+
+bssl::UniquePtr<EVP_PKEY> CATest::test_ca_key_;
 
 // Basic certificate signing tests
 TEST_F(CATest, BasicCertificateSigning) {
