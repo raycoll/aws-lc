@@ -23,6 +23,7 @@
 #include <openssl/stack.h>
 #include <openssl/x509.h>
 
+#include "../crypto/err/internal.h"
 #include "../crypto/internal.h"
 #include "internal.h"
 
@@ -127,7 +128,16 @@ static void ssl_crypto_x509_cert_flush_cached_chain(CERT *cert) {
 }
 
 static bool ssl_crypto_x509_check_client_CA_list(
-    STACK_OF(CRYPTO_BUFFER) *names) {
+    STACK_OF(CRYPTO_BUFFER) *names, STACK_OF(X509_NAME) **out_names) {
+  UniquePtr<STACK_OF(X509_NAME)> cache;
+  if (out_names) {
+    // Cache construction is optional. Keep allocation errors out of
+    // SSL_get_error, but never suppress errors during name validation.
+    ScopedErrorSuppression suppress;
+    if (suppress) {
+      cache.reset(sk_X509_NAME_new_null());
+    }
+  }
   for (const CRYPTO_BUFFER *buffer : names) {
     const uint8_t *inp = CRYPTO_BUFFER_data(buffer);
     UniquePtr<X509_NAME> name(
@@ -136,6 +146,16 @@ static bool ssl_crypto_x509_check_client_CA_list(
         inp != CRYPTO_BUFFER_data(buffer) + CRYPTO_BUFFER_len(buffer)) {
       return false;
     }
+    if (cache) {
+      ScopedErrorSuppression suppress;
+      if (!suppress || !PushToStack(cache.get(), std::move(name))) {
+        cache.reset();
+      }
+    }
+  }
+
+  if (out_names) {
+    *out_names = cache.release();
   }
 
   return true;

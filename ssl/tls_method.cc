@@ -113,7 +113,7 @@ static const SSL_PROTOCOL_METHOD kTLSProtocolMethod = {
 };
 
 static bool ssl_noop_x509_check_client_CA_names(
-    STACK_OF(CRYPTO_BUFFER) *names) {
+    STACK_OF(CRYPTO_BUFFER) *names, STACK_OF(X509_NAME) **out_names) {
   return true;
 }
 

@@ -1450,10 +1450,12 @@ UniquePtr<EVP_PKEY> ssl_cert_parse_leaf_pubkey(STACK_OF(CRYPTO_BUFFER) *chain);
 // ssl_parse_client_CA_list parses a CA list from |cbs| in the format used by a
 // TLS CertificateRequest message. On success, it returns a newly-allocated
 // |CRYPTO_BUFFER| list and advances |cbs|. Otherwise, it returns nullptr and
-// sets |*out_alert| to an alert to send to the peer.
-UniquePtr<STACK_OF(CRYPTO_BUFFER)> ssl_parse_client_CA_list(SSL *ssl,
-                                                            uint8_t *out_alert,
-                                                            CBS *cbs);
+// sets |*out_alert| to an alert to send to the peer. If |out_names| is
+// provided, the caller also takes ownership of any decoded names returned
+// by the X.509 method. A missing cache is not an error.
+UniquePtr<STACK_OF(CRYPTO_BUFFER)> ssl_parse_client_CA_list(
+    SSL *ssl, uint8_t *out_alert, CBS *cbs,
+    STACK_OF(X509_NAME) **out_names = nullptr);
 
 // ssl_has_client_CAs returns there are configured CAs.
 bool ssl_has_client_CAs(const SSL_CONFIG *cfg);
@@ -2722,7 +2724,10 @@ struct SSL_X509_METHOD {
   // check_client_CA_list returns one if |names| is a good list of X.509
   // distinguished names and zero otherwise. This is used to ensure that we can
   // reject unparsable values at handshake time when using crypto/x509.
-  bool (*check_client_CA_list)(STACK_OF(CRYPTO_BUFFER) *names);
+  // On success, optionally transfer ownership of the validated names
+  // to |out_names|. The caller initializes the output to nullptr.
+  bool (*check_client_CA_list)(STACK_OF(CRYPTO_BUFFER) *names,
+                               STACK_OF(X509_NAME) **out_names);
 
   // cert_clear frees and NULLs all X509 certificate-related state.
   void (*cert_clear)(CERT *cert);

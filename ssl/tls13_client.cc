@@ -652,8 +652,9 @@ static enum ssl_hs_wait_t do_read_certificate_request(SSL_HANDSHAKE *hs) {
     return ssl_hs_error;
   }
 
+  STACK_OF(X509_NAME) *decoded = nullptr;
   if (ca.present) {
-    hs->ca_names = ssl_parse_client_CA_list(ssl, &alert, &ca.data);
+    hs->ca_names = ssl_parse_client_CA_list(ssl, &alert, &ca.data, &decoded);
     if (!hs->ca_names) {
       ssl_send_alert(ssl, SSL3_AL_FATAL, alert);
       return ssl_hs_error;
@@ -668,6 +669,7 @@ static enum ssl_hs_wait_t do_read_certificate_request(SSL_HANDSHAKE *hs) {
 
   hs->cert_request = true;
   ssl->ctx->x509_method->hs_flush_cached_ca_names(hs);
+  ssl->s3->cached_x509_peer_ca_names = decoded;
 
   if (!ssl_hash_message(hs, msg)) {
     return ssl_hs_error;
