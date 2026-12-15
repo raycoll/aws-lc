@@ -1449,7 +1449,12 @@ if(BUILD_TESTING)
   else()
     add_custom_command(
         OUTPUT crypto_test_data.cc
+        # Do not mark an old output current if the archive omits it.
+        COMMAND ${CMAKE_COMMAND} -E remove crypto_test_data.cc
         COMMAND ${CMAKE_COMMAND} -E tar "jxvf" ${GENERATE_CODE_ROOT}/crypto_test_data.cc.tar.bz2
+        # The deterministic archive stores an epoch mtime. Mark extraction
+        # complete so Make can recognize an unchanged input on the next build.
+        COMMAND ${CMAKE_COMMAND} -E touch_nocreate crypto_test_data.cc
         DEPENDS  ${GENERATE_CODE_ROOT}/crypto_test_data.cc.tar.bz2
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
