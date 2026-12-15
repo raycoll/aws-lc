@@ -1,6 +1,4 @@
-add_executable(
-    openssl
-
+set(OPENSSL_COMMAND_SOURCES
     ../tool/args.cc
     ../tool/file.cc
     ../tool/fd.cc
@@ -32,12 +30,30 @@ add_executable(
     ordered_args.cc
     rsa.cc
     s_client.cc
-    tool.cc
     tool_util.cc
     verify.cc
-    version.cc
     x509.cc
 )
+
+# On Linux and macOS, compile the commands once with the CLI's flags.
+# Coverage needs separate objects per executable. Linking an object
+# library to ssl and crypto requires CMake 3.12 or later.
+if(BUILD_TESTING AND NOT GCOV AND NOT CMAKE_VERSION VERSION_LESS "3.12"
+   AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$" AND CMAKE_CXX_COMPILE_OPTIONS_PIE)
+    add_library(openssl_commands OBJECT ${OPENSSL_COMMAND_SOURCES})
+    target_add_awslc_include_paths(TARGET openssl_commands SCOPE PRIVATE)
+    target_link_libraries(openssl_commands PRIVATE ssl crypto)
+
+    # Match the executables' PIE flags instead of compiling library PIC.
+    set_target_properties(openssl_commands PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+    if(CMAKE_POSITION_INDEPENDENT_CODE)
+        target_compile_options(openssl_commands PRIVATE ${CMAKE_CXX_COMPILE_OPTIONS_PIE})
+    endif()
+    target_compile_options(openssl_commands PRIVATE -DINTERNAL_TOOL)
+    set(OPENSSL_COMMAND_SOURCES $<TARGET_OBJECTS:openssl_commands>)
+endif()
+
+add_executable(openssl ${OPENSSL_COMMAND_SOURCES} tool.cc version.cc)
 
 target_compile_options(openssl PUBLIC -DINTERNAL_TOOL)
 
@@ -102,67 +118,34 @@ endif()
 if(BUILD_TESTING)
     add_executable(
         tool_openssl_test
+        ${OPENSSL_COMMAND_SOURCES}
 
-        ../tool/args.cc
-        ../tool/file.cc
-        ../tool/fd.cc
-        ../tool/client.cc
-        ../tool/transport_common.cc
-
-        txt_db/txt_db.cc
         txt_db/txt_db_test.cc
-
-        asn1parse.cc
         asn1parse_test.cc
-        ca.cc
         ca_test.cc
-        ca_req_common.cc
-        crl.cc
         crl_test.cc
-        dgst.cc
         dgst_test.cc
-        dhparam.cc
         dhparam_test.cc
-        ec.cc
         ec_test.cc
-        ecparam.cc
         ecparam_test.cc
-        enc.cc
         enc_test.cc
-        genrsa.cc
         genrsa_test.cc
-        genpkey.cc
         genpkey_test.cc
-        ocsp.cc
         ocsp_test.cc
-        ordered_args.cc
         ordered_args_test.cc
-        pass_util.cc
         pass_util_test.cc
-        pkcs8.cc
         pkcs8_test.cc
-        pkcs12.cc
         pkcs12_test.cc
-        pkey.cc
         pkey_test.cc
-        pkeyutl.cc
         pkeyutl_test.cc
-        rand.cc
         rand_test.cc
-        rehash.cc
         rehash_test.cc
-        req.cc
         req_test.cc
-        rsa.cc
         rsa_test.cc
-        s_client.cc
         s_client_test.cc
         test_util.cc
         tool_test.cc
-        tool_util.cc
-        verify.cc
         verify_test.cc
-        x509.cc
         x509_test.cc
     )
 
