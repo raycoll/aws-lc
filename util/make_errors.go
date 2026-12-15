@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -68,7 +69,7 @@ func makeErrors(lib string, reset bool) error {
 	errDir := filepath.Join(topLevelPath, "crypto", "err")
 	dataPath := filepath.Join(errDir, lib+".errordata")
 
-	headerFile, err := os.Open(headerPath)
+	header, err := os.ReadFile(headerPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("No header %s. Run in the right directory or touch the file.", headerPath)
@@ -78,11 +79,10 @@ func makeErrors(lib string, reset bool) error {
 	}
 
 	prefix := strings.ToUpper(lib)
-	reasons, err := parseHeader(prefix, headerFile)
+	reasons, err := parseHeader(prefix, bytes.NewReader(header))
 	if err != nil {
 		return err
 	}
-	headerFile.Close()
 
 	if reset {
 		err = nil
@@ -129,37 +129,26 @@ func makeErrors(lib string, reset bool) error {
 
 	assignNewValues(reasons, reservedReasonCode)
 
-	headerFile, err = os.Open(headerPath)
-	if err != nil {
+	// Keep dependent object files up to date when no definitions changed.
+	var out bytes.Buffer
+	if err := writeHeaderFile(&out, bytes.NewReader(header), prefix, reasons); err != nil {
 		return err
 	}
-	defer headerFile.Close()
-
-	newHeaderFile, err := os.OpenFile(headerPath+".tmp", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0666)
-	if err != nil {
-		return err
-	}
-	defer newHeaderFile.Close()
-
-	if err := writeHeaderFile(newHeaderFile, headerFile, prefix, reasons); err != nil {
-		return err
-	}
-	// Windows forbids renaming an open file.
-	headerFile.Close()
-	newHeaderFile.Close()
-	if err := os.Rename(headerPath+".tmp", headerPath); err != nil {
-		return err
+	if !bytes.Equal(header, out.Bytes()) {
+		if err := os.WriteFile(headerPath+".tmp", out.Bytes(), 0666); err != nil {
+			return err
+		}
+		if err := os.Rename(headerPath+".tmp", headerPath); err != nil {
+			return err
+		}
 	}
 
-	dataFile, err := os.OpenFile(dataPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-	if err != nil {
-		return err
+	out.Reset()
+	outputStrings(&out, lib, reasons)
+	if old, err := os.ReadFile(dataPath); err == nil && bytes.Equal(old, out.Bytes()) {
+		return nil
 	}
-
-	outputStrings(dataFile, lib, reasons)
-	dataFile.Close()
-
-	return nil
+	return os.WriteFile(dataPath, out.Bytes(), 0644)
 }
 
 func findToplevel() (path string, err error) {

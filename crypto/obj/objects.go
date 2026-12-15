@@ -346,21 +346,21 @@ func readObjects(numPath, objectsPath string) (*objects, error) {
 }
 
 func writeNumbers(path string, objs *objects) error {
-	out, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
+	var out bytes.Buffer
 	for nid, obj := range objs.byNID {
-		if len(obj.name) == 0 {
-			continue
-		}
-		if _, err := fmt.Fprintf(out, "%s\t\t%d\n", obj.name, nid); err != nil {
-			return err
+		if len(obj.name) != 0 {
+			fmt.Fprintf(&out, "%s\t\t%d\n", obj.name, nid)
 		}
 	}
-	return nil
+	return writeIfChanged(path, out.Bytes())
+}
+
+// Avoid invalidating objects that include nid.h when checking generated files.
+func writeIfChanged(path string, data []byte) error {
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	return os.WriteFile(path, data, 0666)
 }
 
 func clangFormat(input string) (string, error) {
@@ -455,7 +455,7 @@ extern "C" {
 		return err
 	}
 
-	return os.WriteFile(path, []byte(formatted), 0666)
+	return writeIfChanged(path, []byte(formatted))
 }
 
 func sortNIDs(nids []int, objs *objects, cmp func(a, b object) bool) {
@@ -595,7 +595,7 @@ func writeData(path string, objs *objects) error {
 		return err
 	}
 
-	return os.WriteFile(path, []byte(formatted), 0666)
+	return writeIfChanged(path, []byte(formatted))
 }
 
 func main() {
