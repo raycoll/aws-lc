@@ -653,7 +653,9 @@ int PEM_read_bio(BIO *bp, char **name, char **header, unsigned char **data,
   }
 
   bl = 0;
-  if (!BUF_MEM_grow(dataB, 1024)) {
+  // When |nohead| is set, we swap |dataB| and |headerB| below.
+  // |dataB| only needs room for the empty header's NUL terminator.
+  if (!BUF_MEM_grow(dataB, nohead ? 1 : 1024)) {
     goto err;
   }
   dataB->data[0] = '\0';
